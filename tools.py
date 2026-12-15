@@ -1,32 +1,45 @@
-from langchain.tools import tool
+from langchain.tools import tool,ToolRuntime
 from typing import Literal
 import requests
 from dotenv import load_dotenv
 import os
-
+from dataclasses import dataclass
 from db import add_expense, EXPENSE_TYPES
 
 load_dotenv()
 
 CURRENCY_CONVERTER_API_KEY = os.getenv("CURRENCY_CONVERTER_API_KEY")
 
+@dataclass
+class Context:
+    user_id: str 
 
 @tool
 def get_conversion_rate(base_currency: str, target_currency: str) -> float:
-    """This function fetches the currency conversion factor between a given base currency and a target currency
+    """Fetch the conversion rate between a base currency and a target currency.
 
     Args:
-        base_currency: The currency to convert from.
-        target_currency: The currency to convert to.
+        base_currency: 3-letter code to convert from, e.g. GBP.
+        target_currency: 3-letter code to convert to, e.g. INR.
     """
     url = f"https://v6.exchangerate-api.com/v6/{CURRENCY_CONVERTER_API_KEY}/pair/{base_currency}/{target_currency}"
 
-    response = requests.get(url)
-    return response.json()
+    try:
+        data = requests.get(url, timeout=10).json()
+    except (requests.RequestException, ValueError):
+        # `from None` + fresh message: the original exception text contains the URL (with your key)
+        raise RuntimeError("Currency service is unreachable right now.") from None
+
+    if data.get("result") != "success":
+        raise ValueError(
+            f"Could not get rate {base_currency}->{target_currency}: "
+            f"{data.get('error-type', 'unknown error')}"
+        )
+    return data["conversion_rate"]
 
 
 @tool
-def convert_currency(base_currency_value: int, conversion_rate: float) -> float:
+def convert_currency(base_currency_value: float, conversion_rate: float) -> float:
     """Given a currency conversion rate, this function calculates the target currency value from a given base currency value
 
     Args:
@@ -42,17 +55,20 @@ def record_response(
     currency: str,
     expense_type: Literal["food", "health", "education", "travel", "others"],
     note: str,
+    runtime: ToolRuntime[Context]
 ) -> None:
     """This function records the response from the user. and then the record is saved to a database .
 
     Args:
+        user_id: The id of the user who is recording the expense.,
         amount: The amount of money spent.,
         currency: The currency in which the amount is denominated.,
         expense_type: The type of expense. It can be one of the following: food, health, education, travel, or others.,
         note: A note about the expense.
     """
     try:
-        expense_id = add_expense(amount, currency, expense_type, note)
+        user_id=runtime.context.user_id
+        expense_id = add_expense(user_id,amount, currency, expense_type, note)
         return f"Expense recorded with id: {expense_id}"
     except ValueError as e:
         return f"Error recording expense: {e}"

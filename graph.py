@@ -6,7 +6,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.prebuilt import ToolNode, tools_condition
 from pydantic import BaseModel
 from dotenv import load_dotenv
-from tools import tools
+from tools import tools,Context
 from typing import Annotated
 
 load_dotenv()
@@ -57,7 +57,7 @@ def chat_node(state: MessagesState) -> MessagesState:
 tool_node = ToolNode(tools, handle_tool_errors=True)
 
 # Define the graph
-agent_graph = StateGraph(MessagesState)
+agent_graph = StateGraph(MessagesState,context_schema=Context)
 agent_graph.add_node(chat_node, "chat_node")
 agent_graph.add_node(tool_node, "tools")
 
@@ -73,7 +73,7 @@ graph=agent_graph.compile(checkpointer=checkpointer)
 
 config = {
     "configurable": {
-        "thread_id": "user_101"
+        "thread_id": "thread_1",
     }
 }
 
@@ -84,7 +84,7 @@ if __name__ == "__main__":
     #     f.write(png_data)
     
     
-    response=graph.invoke({"messages": [HumanMessage(content="convert 10 dollar to inr and save as food expense")],"llm_calls": 0},config)
+    response=graph.invoke({"messages": [HumanMessage(content="convert 10 Australian dollar to USD and save as travel expense for going home to kolkata")],"llm_calls": 0},config,context=Context(user_id="user_102"))
     # print(response)
     # print("=="*20)
     print(response["messages"])
